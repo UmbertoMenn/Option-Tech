@@ -1,4 +1,5 @@
 import * as XLSX from '@e965/xlsx';
+import { stripSpreadsheetPreamble, isBinarySpreadsheet } from './spreadsheetBytes';
 
 export interface ParsedOrder {
   operation: 'buy' | 'sell';
@@ -537,11 +538,14 @@ export async function parseOrderFile(file: File): Promise<ParsedOrder[]> {
     
     reader.onload = (e) => {
       try {
-        const data = e.target?.result;
-        const textData = new TextDecoder().decode(data as ArrayBuffer);
+        const rawBytes = new Uint8Array(e.target?.result as ArrayBuffer);
+        const data = stripSpreadsheetPreamble(rawBytes);
+        const textData = new TextDecoder().decode(rawBytes);
         
-        // Try text-based parsing first (handles HTML and string-based xlsx)
-        try {
+        // Try text-based parsing first (handles HTML and string-based xlsx).
+        // I file XLS/XLSX binari (anche con preambolo di whitespace) vanno
+        // direttamente al parser binario: letti come testo producono spazzatura.
+        if (!isBinarySpreadsheet(rawBytes)) try {
           const orders = parseOrdersFromTextData(textData);
           resolve(orders);
           return;

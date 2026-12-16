@@ -2,6 +2,7 @@ import { Position, AssetType } from '@/types/portfolio';
 import { parseExcelNumber, parseExcelDate } from './formatters';
 import { getOptionExpirationDateISO } from './optionExpiry';
 import type { GPHolding } from './gpExcelParser';
+import { stripSpreadsheetPreamble, rowsContainBinaryGarbage, UNREADABLE_SPREADSHEET_MESSAGE } from './spreadsheetBytes';
 
 interface ExcelRow {
   [key: string]: string | number | null | undefined;
@@ -202,13 +203,16 @@ export async function parsePortfolioExcel(file: File, options?: PortfolioParseOp
     
     reader.onload = (e) => {
       try {
-        const data = new Uint8Array(e.target?.result as ArrayBuffer);
+        const data = stripSpreadsheetPreamble(new Uint8Array(e.target?.result as ArrayBuffer));
         const workbook = XLSX.read(data, { type: 'array' });
-        
+
         const sheetName = workbook.SheetNames[0];
         const worksheet = workbook.Sheets[sheetName];
         const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 }) as any[][];
-        
+        if (rowsContainBinaryGarbage(jsonData)) {
+          throw new Error(UNREADABLE_SPREADSHEET_MESSAGE);
+        }
+
         const snapshotDate = extractSnapshotDate(jsonData);
         const result = parsePortfolioData(jsonData, options);
         resolve({

@@ -27,6 +27,7 @@
 import { createClient } from '@supabase/supabase-js';
 import * as XLSX from '@e965/xlsx';
 import { parsePortfolioData, extractSnapshotDate } from '../../src/lib/excelParser';
+import { stripSpreadsheetPreamble, rowsContainBinaryGarbage, UNREADABLE_SPREADSHEET_MESSAGE } from '../../src/lib/spreadsheetBytes';
 
 const {
   GMAIL_CLIENT_ID,
@@ -135,9 +136,10 @@ async function main() {
 
     for (const att of attachments) {
       try {
-        const workbook = XLSX.read(att.data, { type: 'array' });
+        const workbook = XLSX.read(stripSpreadsheetPreamble(new Uint8Array(att.data)), { type: 'array' });
         const sheet = workbook.Sheets[workbook.SheetNames[0]];
         const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 }) as any[][];
+        if (rowsContainBinaryGarbage(rows)) throw new Error(UNREADABLE_SPREADSHEET_MESSAGE);
 
         const snapshotDate = extractSnapshotDate(rows);
         const { positions, cashValue } = parsePortfolioData(rows);

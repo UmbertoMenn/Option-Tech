@@ -4,6 +4,7 @@
  * Extracts individual holdings with asset_type, market_value, currency, etc.
  */
 import * as XLSX from '@e965/xlsx';
+import { stripSpreadsheetPreamble, rowsContainBinaryGarbage, UNREADABLE_SPREADSHEET_MESSAGE } from './spreadsheetBytes';
 
 export interface GPHolding {
   asset_type: 'stock' | 'bond' | 'cash';
@@ -104,13 +105,14 @@ export function parseGPExcel(file: File): Promise<GPParseResult> {
           const htmlContent = textDecoder.decode(arrayBuffer);
           workbook = XLSX.read(htmlContent, { type: 'string', raw: true });
         } else {
-          workbook = XLSX.read(arrayBuffer, { type: 'array' });
+          workbook = XLSX.read(stripSpreadsheetPreamble(new Uint8Array(arrayBuffer)), { type: 'array' });
         }
 
         const sheet = workbook.Sheets[workbook.SheetNames[0]];
         if (!sheet) throw new Error('Foglio non trovato');
 
         const rows: any[][] = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true });
+        if (rowsContainBinaryGarbage(rows)) throw new Error(UNREADABLE_SPREADSHEET_MESSAGE);
         
         const holdings: GPHolding[] = [];
         let cashValue = 0;
