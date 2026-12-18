@@ -7,6 +7,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { usePutRollTargets } from '@/hooks/usePutRollTargets';
+import { useIsStrategyHistoryRow } from '@/components/derivatives/strategyHistoryRowContext';
 
 interface RollTargetInputProps {
   /** Stable strategy_key the target attaches to (np_/cc_/dcc_...). */
@@ -25,6 +26,7 @@ interface RollTargetInputProps {
  * quando c'è un valore, lo cancella con un click.
  */
 export function RollTargetInput({ strategyKey, portfolioId, className }: RollTargetInputProps) {
+  const isHistoryRow = useIsStrategyHistoryRow();
   const { getTarget, setTarget, isSaving } = usePutRollTargets();
 
   const saved = getTarget(strategyKey);
@@ -60,6 +62,9 @@ export function RollTargetInput({ strategyKey, portfolioId, className }: RollTar
     setDraft('');
     if (saved !== null) setTarget({ strategyKey, target: null, portfolioId });
   };
+
+  // Storico operazioni: strategia chiusa, nessun target live da gestire (cella vuota: la griglia resta allineata).
+  if (isHistoryRow) return <span className={className} />;
 
   return (
     <div

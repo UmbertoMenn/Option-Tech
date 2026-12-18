@@ -14,6 +14,10 @@ export async function deleteHistoricalSnapshot(portfolioId: string, historyId: s
     p_portfolio_id: portfolioId,
   });
   if (error) throw error;
+  // Lo storico operazioni Strategie Derivati deriva dagli snapshot completi: va ricostruito.
+  void import('@/lib/strategyHistorySync')
+    .then(m => m.syncStrategyHistory(portfolioId))
+    .catch(err => console.error('[DeleteSnapshot] Sync storico strategie fallita:', err));
   return data as unknown as SnapshotDeletionResult;
 }
 
@@ -26,7 +30,7 @@ export async function invalidateSnapshotQueries(queryClient: QueryClient) {
     'admin-latest-client-portfolio', 'strategy-configurations',
     'derivative-overrides', 'gp-holdings', 'performance-attribution',
     'user-portfolio-meta', 'all-portfolios-for-aggregation',
-    'aggregated-portfolios', 'aggregated-positions',
+    'aggregated-portfolios', 'aggregated-positions', 'strategy-history',
   ];
   // Cancel pre-delete reads before refetching so late responses cannot restore
   // obsolete data into the cache.

@@ -782,6 +782,97 @@ export type Database = {
           },
         ]
       }
+      derivative_strategy_history: {
+        Row: {
+          close_date: string
+          closed_legs: Json
+          config: Json
+          config_id: string | null
+          created_at: string
+          event_kind: string
+          fully_closed: boolean
+          id: string
+          last_seen_date: string
+          overrides: Json
+          portfolio_id: string
+          positions: Json
+          strategy_type: string
+          underlying: string
+          underlying_prices: Json
+        }
+        Insert: {
+          close_date: string
+          closed_legs?: Json
+          config: Json
+          config_id?: string | null
+          created_at?: string
+          event_kind: string
+          fully_closed?: boolean
+          id?: string
+          last_seen_date: string
+          overrides?: Json
+          portfolio_id: string
+          positions?: Json
+          strategy_type: string
+          underlying: string
+          underlying_prices?: Json
+        }
+        Update: {
+          close_date?: string
+          closed_legs?: Json
+          config?: Json
+          config_id?: string | null
+          created_at?: string
+          event_kind?: string
+          fully_closed?: boolean
+          id?: string
+          last_seen_date?: string
+          overrides?: Json
+          portfolio_id?: string
+          positions?: Json
+          strategy_type?: string
+          underlying?: string
+          underlying_prices?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "derivative_strategy_history_portfolio_id_fkey"
+            columns: ["portfolio_id"]
+            isOneToOne: false
+            referencedRelation: "portfolios"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      derivative_strategy_history_sync: {
+        Row: {
+          portfolio_id: string
+          snapshot_count: number
+          source_updated_at: string | null
+          synced_at: string
+        }
+        Insert: {
+          portfolio_id: string
+          snapshot_count?: number
+          source_updated_at?: string | null
+          synced_at?: string
+        }
+        Update: {
+          portfolio_id?: string
+          snapshot_count?: number
+          source_updated_at?: string | null
+          synced_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "derivative_strategy_history_sync_portfolio_id_fkey"
+            columns: ["portfolio_id"]
+            isOneToOne: true
+            referencedRelation: "portfolios"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       dismissed_unresolved_tickers: {
         Row: {
           created_at: string | null
@@ -2221,6 +2312,15 @@ export type Database = {
           _user_id: string
         }
         Returns: boolean
+      }
+      replace_derivative_strategy_history: {
+        Args: {
+          p_portfolio_id: string
+          p_rows: Json
+          p_snapshot_count: number
+          p_source_updated_at: string | null
+        }
+        Returns: number
       }
       restore_latest_portfolio_snapshot: {
         Args: { p_portfolio_id: string }

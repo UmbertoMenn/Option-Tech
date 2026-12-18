@@ -10,6 +10,7 @@ import {
 import { Position } from '@/types/portfolio';
 import { usePutRollFlags } from '@/hooks/usePutRollFlags';
 import { nakedPutKeyForPosition, isSoldPut } from '@/lib/strategyKeys';
+import { useIsStrategyHistoryRow } from '@/components/derivatives/strategyHistoryRowContext';
 
 interface PutRollUpToggleProps {
   /** The sold put leg the flag attaches to. */
@@ -28,9 +29,10 @@ interface PutRollUpToggleProps {
  * non-(sold put) positions.
  */
 export function PutRollUpToggle({ option, className, hideLabel = false }: PutRollUpToggleProps) {
+  const isHistoryRow = useIsStrategyHistoryRow();
   const { isRollUp, setRollUp, isSaving } = usePutRollFlags();
 
-  if (!isSoldPut(option)) return null;
+  if (!isSoldPut(option) || isHistoryRow) return null;
 
   const key = nakedPutKeyForPosition(option);
   const checked = isRollUp(key);

@@ -9,13 +9,24 @@ import { Badge } from '@/components/ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { TrendingUp, LogOut, Settings, ArrowLeft, Shield, Target, ChevronDown, ChevronRight, ShieldAlert, Layers, CircleDollarSign, Puzzle, Umbrella, Rocket, Calculator, HelpCircle, Menu, Sun, Moon, Info, ArrowDownUp, ArrowUp, AlertTriangle } from 'lucide-react';
+import { TrendingUp, LogOut, Settings, ArrowLeft, Shield, Target, ChevronDown, ChevronRight, ShieldAlert, Layers, CircleDollarSign, Puzzle, Umbrella, Rocket, Calculator, HelpCircle, Menu, Sun, Moon, Info, ArrowDownUp, ArrowUp, AlertTriangle, History as HistoryIcon } from 'lucide-react';
 
 import { IronCondorIcon } from '@/components/ui/iron-condor-icon';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { AppHeaderMenu } from '@/components/layout/AppHeaderMenu';
 import { useSearchParams } from 'react-router-dom';
-import { StalePriceIndicator } from '@/components/ui/stale-price-indicator';
+import { StalePriceIndicator as BaseStalePriceIndicator } from '@/components/ui/stale-price-indicator';
+import { StrategyHistoryRowContext, useIsStrategyHistoryRow } from '@/components/derivatives/strategyHistoryRowContext';
+import { useStrategyHistory, type StrategyHistoryRow } from '@/hooks/useStrategyHistory';
+import { useUserPortfolioIds } from '@/hooks/useUserPortfolioIds';
+import { CLOSE_REASON_LABELS, closedLegLabel, quietly, type LegCloseReason } from '@/lib/strategyHistory';
+import { STRATEGY_TYPE_LABELS } from '@/hooks/useStrategyConfigurations';
+
+/** Indicatore "prezzo non aggiornato": nascosto nello Storico operazioni (prezzi congelati per definizione). */
+function StalePriceIndicator(props: ComponentProps<typeof BaseStalePriceIndicator>) {
+  const isHistoryRow = useIsStrategyHistoryRow();
+  return isHistoryRow ? null : <BaseStalePriceIndicator {...props} />;
+}
 import { isMarketOpen } from '@/lib/marketHours';
 
 // Helper: show stale indicator when price is stale OR market is closed
@@ -55,10 +66,10 @@ import {
 } from '@/lib/strategyFilterLegs';
 import { Link } from 'react-router-dom';
 import { Position } from '@/types/portfolio';
-import { useMemo, useState, useEffect, useRef, useCallback } from 'react';
+import { useMemo, useState, useEffect, useRef, useCallback, type ComponentProps } from 'react';
 import { reconcileConfigs } from '@/lib/strategyReconciliation';
 import { autoReconcileStrategies } from '@/lib/strategyAutoReconcile';
-import { buildDynamicAliasMap, canonicalKeyForPosition, getDisplayTickerForKey } from '@/lib/tickerIdentity';
+import { buildDynamicAliasMap, canonicalKeyForPosition, canonicalKeyForText, getDisplayTickerForKey } from '@/lib/tickerIdentity';
 import { useUnderlyingMappings } from '@/hooks/useUnderlyingMappings';
 import { findUnlinkedShortCalls } from '@/lib/unrecognizedUnderlyings';
 import { UnrecognizedUnderlyingsBanner } from '@/components/derivatives/UnrecognizedUnderlyingsBanner';
@@ -414,7 +425,13 @@ const SECTION_EMPTY_FILTER_MSG = (
 
 export function Derivatives() {
   const { portfolio, positions, isLoading, isHistoricalView } = usePortfolio();
-  const { isAggregatedView, selectedPortfolioId } = usePortfolioContext();
+  const { isAggregatedView, selectedPortfolioId, historicalViewDate } = usePortfolioContext();
+  const { portfolioIds: userAggPortfolioIds, isUserAggregated } = useUserPortfolioIds(selectedPortfolioId ?? undefined);
+  const historyPortfolioIds = useMemo(() => {
+    if (selectedPortfolioId === AGGREGATED_PORTFOLIO_ID) return [];
+    if (isUserAggregated) return userAggPortfolioIds;
+    return portfolio?.id && !isAnyAggregatedId(portfolio.id) ? [portfolio.id] : [];
+  }, [selectedPortfolioId, isUserAggregated, userAggPortfolioIds, portfolio?.id]);
   const { overrides, getOverrideForPosition } = useDerivativeOverrides();
   const { configurations: strategyConfigs, hasConfigurations, upsertBatch, cancelOverride, isSaving: isConfigSaving, isLoading: isConfigsLoading } = useStrategyConfigurations();
   const { premiums: ccPremiums, getPremiumByTickerAndSymbol } = useCoveredCallPremiums(portfolio?.id);
@@ -1167,17 +1184,7 @@ export function Derivatives() {
             <CollapsibleContent>
               <CardContent className="pt-0">
                 <div className="space-y-1 overflow-x-auto">
-                  <div className="grid grid-cols-[1.25rem_2rem_minmax(12rem,1fr)_2rem_3rem_3rem_5rem_2rem_8rem_4.5rem_5rem_8rem] gap-2 items-center px-3 pb-1 border border-transparent min-w-[980px] text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-                    <span className="col-span-3 text-left">Sottostante / Strategia</span>
-                    <span /><span />
-                    <span className="text-center">Stato</span>
-                    <span className="text-right">Target</span>
-                    <span />
-                    <span className="text-right">Netto unit.</span>
-                    <span className="text-right">Contratti</span>
-                    <span className="text-right">PMC</span>
-                    <span className="text-right">Prezzo</span>
-                  </div>
+                  <StrategyColumnHeader variant="cc" />
                   {sv.cc.active && sv.cc.shown === 0 && SECTION_EMPTY_FILTER_MSG}
                   {sv.cc.a.map(({ x: cc, i: index }) => (
                     <CoveredCallRow 
@@ -1239,17 +1246,7 @@ export function Derivatives() {
             <CollapsibleContent>
               <CardContent className="pt-0">
                 <div className="space-y-1 overflow-x-auto">
-                  <div className="grid grid-cols-[1.25rem_2rem_minmax(12rem,1fr)_2rem_3rem_3rem_5rem_2rem_8rem_4.5rem_5rem_8rem] gap-2 items-center px-3 pb-1 border border-transparent min-w-[980px] text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-                    <span className="col-span-3 text-left">Sottostante / Strategia</span>
-                    <span /><span />
-                    <span className="text-center">Stato</span>
-                    <span className="text-right">Target</span>
-                    <span />
-                    <span className="text-right">Netto unit.</span>
-                    <span className="text-right">Contratti</span>
-                    <span className="text-right">PMC</span>
-                    <span className="text-right">Prezzo</span>
-                  </div>
+                  <StrategyColumnHeader variant="cc" />
                   {sv.drcc.active && sv.drcc.shown === 0 && SECTION_EMPTY_FILTER_MSG}
                   {sv.drcc.a.map(({ x: dr, i: index }) => (
                     <DeRiskingCoveredCallRow 
@@ -1303,15 +1300,7 @@ export function Derivatives() {
             <CollapsibleContent>
               <CardContent className="pt-0">
                 <div className="space-y-1 overflow-x-auto">
-                  <div className="grid grid-cols-[1.25rem_minmax(6rem,1fr)_4rem_3rem_3rem_5rem_6rem_4.5rem] gap-2 items-center px-3 pb-1 border border-transparent min-w-[880px] text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-                    <span className="col-span-2 text-left">Sottostante / Strategia</span>
-                    <span />
-                    <span className="text-center">Stato</span>
-                    <span className="text-center">Scadenza</span>
-                    <span className="text-center">PUT spread</span>
-                    <span className="text-center">CALL spread</span>
-                    <span className="text-right">Contratti</span>
-                  </div>
+                  <StrategyColumnHeader variant="ic" />
                   {sv.ic.active && sv.ic.shown === 0 && SECTION_EMPTY_FILTER_MSG}
                   {sv.ic.a.map(({ x: ic, i: index }) => (
                     <IronCondorRow key={index} ironCondor={ic} underlyingPrices={underlyingPrices} getPremiumByTickerAndSymbol={getPremiumByTickerAndSymbol} />
@@ -1358,15 +1347,7 @@ export function Derivatives() {
             <CollapsibleContent>
               <CardContent className="pt-0">
                 <div className="space-y-1 overflow-x-auto">
-                  <div className="grid grid-cols-[1.25rem_minmax(6rem,1fr)_4rem_4rem_3rem_auto_6rem_6rem] gap-2 items-center px-3 pb-1 border border-transparent min-w-[880px] text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-                    <span className="col-span-2 text-left">Sottostante / Strategia</span>
-                    <span />
-                    <span className="text-center">Stato</span>
-                    <span className="text-center">Scadenze</span>
-                    <span className="text-center">PUT spread</span>
-                    <span className="text-center">CALL spread</span>
-                    <span className="text-right">Contratti</span>
-                  </div>
+                  <StrategyColumnHeader variant="dd" />
                   {sv.dd.active && sv.dd.shown === 0 && SECTION_EMPTY_FILTER_MSG}
                   {sv.dd.a.map(({ x: dd, i: index }) => (
                     <DoubleDiagonalRow key={index} doubleDiagonal={dd} underlyingPrices={underlyingPrices} getPremiumByTickerAndSymbol={getPremiumByTickerAndSymbol} />
@@ -1413,20 +1394,7 @@ export function Derivatives() {
             <CollapsibleContent>
               <CardContent className="pt-0">
                 <div className="space-y-1 overflow-x-auto">
-                  <div className="grid grid-cols-[1.25rem_2rem_minmax(14rem,1fr)_2rem_3rem_2.5rem_5rem_2rem_8rem_4.5rem_5rem_8rem] gap-2 items-center px-3 pb-1 border border-transparent min-w-[1000px] text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-                    <span className="col-span-3 text-left">Sottostante / Strategia</span>
-                    <span />
-                    <span className="text-center">Stato</span>
-                    <span className="text-center whitespace-nowrap flex items-center justify-center gap-0.5">
-                      ROLL <ArrowUp className="w-3 h-3" />
-                    </span>
-                    <span className="text-right">Target</span>
-                    <span />
-                    <span className="text-right">Netto unit.</span>
-                    <span className="text-right">Contratti</span>
-                    <span className="text-right">PMC</span>
-                    <span className="text-right">Prezzo</span>
-                  </div>
+                  <StrategyColumnHeader variant="np" />
                   {sv.np.active && sv.np.shown === 0 && SECTION_EMPTY_FILTER_MSG}
                   {sv.np.a.map(({ x: np, i: index }) => (
                     <NakedPutRow key={index} nakedPut={np} stockPositions={stockPositions} getOverrideForPosition={getOverrideForPosition} underlyingPrices={underlyingPrices} getPremiumByTickerAndSymbol={getPremiumByTickerAndSymbol} />
@@ -1470,17 +1438,7 @@ export function Derivatives() {
             <CollapsibleContent>
               <CardContent className="pt-0">
                 <div className="space-y-1 overflow-x-auto">
-                  <div className="grid grid-cols-[1.25rem_minmax(10rem,1fr)_4rem_12rem_3.5rem_9rem_4rem_4.5rem_8rem] gap-3 items-center px-3 pb-1 border border-transparent min-w-[850px] text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-                    <span />
-                    <span>Sottostante</span>
-                    <span />
-                    <span>Strategia</span>
-                    <span className="text-center">Stato</span>
-                    <span className="text-center">Break-even</span>
-                    <span className="text-center">Gambe</span>
-                    <span className="text-center">Call/Put</span>
-                    <span className="text-right">P/L</span>
-                  </div>
+                  <StrategyColumnHeader variant="grouped" />
                   {sv.ps.active && sv.ps.shown === 0 && SECTION_EMPTY_FILTER_MSG}
                   {sv.ps.a.map(({ x: group, i: index }) => (
                     <GroupedOtherStrategyRow key={index} group={group} stockPositions={stockPositions} getOverrideForPosition={getOverrideForPosition} underlyingPrices={underlyingPrices} getPremiumByTickerAndSymbol={getPremiumByTickerAndSymbol} />
@@ -1524,17 +1482,7 @@ export function Derivatives() {
             <CollapsibleContent>
               <CardContent className="pt-0">
                 <div className="space-y-1 overflow-x-auto">
-                  <div className="grid grid-cols-[1.25rem_minmax(10rem,1fr)_4rem_12rem_3.5rem_9rem_4rem_4.5rem_8rem] gap-3 items-center px-3 pb-1 border border-transparent min-w-[850px] text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-                    <span />
-                    <span>Sottostante</span>
-                    <span />
-                    <span>Strategia</span>
-                    <span className="text-center">Stato</span>
-                    <span className="text-center">Break-even</span>
-                    <span className="text-center">Gambe</span>
-                    <span className="text-center">Call/Put</span>
-                    <span className="text-right">P/L</span>
-                  </div>
+                  <StrategyColumnHeader variant="grouped" />
                   {sv.dps.active && sv.dps.shown === 0 && SECTION_EMPTY_FILTER_MSG}
                   {sv.dps.a.map(({ x: group, i: index }) => (
                     <GroupedOtherStrategyRow key={index} group={group} stockPositions={stockPositions} getOverrideForPosition={getOverrideForPosition} underlyingPrices={underlyingPrices} getPremiumByTickerAndSymbol={getPremiumByTickerAndSymbol} />
@@ -1578,14 +1526,7 @@ export function Derivatives() {
             <CollapsibleContent>
               <CardContent className="pt-0">
                 <div className="space-y-1 overflow-x-auto">
-                  <div className="grid grid-cols-[1.25rem_2rem_minmax(12rem,1fr)_2rem_3rem_4.5rem_5rem_8rem] gap-2 items-center px-3 pb-1 border border-transparent min-w-[800px] text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-                    <span className="col-span-3 text-left">Sottostante / Strategia</span>
-                    <span />
-                    <span className="text-center">Stato</span>
-                    <span className="text-right">Contratti</span>
-                    <span className="text-right">PMC</span>
-                    <span className="text-right">Prezzo</span>
-                  </div>
+                  <StrategyColumnHeader variant="lc" />
                   {sv.lc.active && sv.lc.shown === 0 && SECTION_EMPTY_FILTER_MSG}
                   {sv.lc.a.map(({ x: lc, i: index }) => (
                     <LeapCallRow key={index} leapCall={lc} stockPositions={stockPositions} getOverrideForPosition={getOverrideForPosition} underlyingPrices={underlyingPrices} />
@@ -1629,14 +1570,7 @@ export function Derivatives() {
             <CollapsibleContent>
               <CardContent className="pt-0">
                 <div className="space-y-1 overflow-x-auto">
-                  <div className="grid grid-cols-[1.25rem_2rem_minmax(12rem,1fr)_2rem_3rem_3rem_4.5rem_5rem_8rem] gap-2 items-center px-3 pb-1 border border-transparent min-w-[800px] text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-                    <span className="col-span-3 text-left">Sottostante / Strategia</span>
-                    <span /><span />
-                    <span className="text-center">Stato</span>
-                    <span className="text-right">Contratti</span>
-                    <span className="text-right">PMC</span>
-                    <span className="text-right">Prezzo</span>
-                  </div>
+                  <StrategyColumnHeader variant="lp" />
                   {sv.lp.active && sv.lp.shown === 0 && SECTION_EMPTY_FILTER_MSG}
                   {sv.lp.a.map(({ x: lp, i: index }) => (
                     <LongPutRow key={index} longPut={lp} stockPositions={stockPositions} getOverrideForPosition={getOverrideForPosition} underlyingPrices={underlyingPrices} />
@@ -1680,17 +1614,7 @@ export function Derivatives() {
             <CollapsibleContent>
               <CardContent className="pt-0">
                 <div className="space-y-1 overflow-x-auto">
-                  <div className="grid grid-cols-[1.25rem_minmax(10rem,1fr)_4rem_12rem_3.5rem_9rem_4rem_4.5rem_8rem] gap-3 items-center px-3 pb-1 border border-transparent min-w-[850px] text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
-                    <span />
-                    <span>Sottostante</span>
-                    <span />
-                    <span>Strategia</span>
-                    <span className="text-center">Stato</span>
-                    <span className="text-center">Break-even</span>
-                    <span className="text-center">Gambe</span>
-                    <span className="text-center">Call/Put</span>
-                    <span className="text-right">P/L</span>
-                  </div>
+                  <StrategyColumnHeader variant="grouped" />
                   {sv.other.active && sv.other.shown === 0 && SECTION_EMPTY_FILTER_MSG}
                   {sv.other.a.map(({ x: group, i: index }) => (
                     <GroupedOtherStrategyRow key={index} group={group} stockPositions={stockPositions} getOverrideForPosition={getOverrideForPosition} underlyingPrices={underlyingPrices} getPremiumByTickerAndSymbol={getPremiumByTickerAndSymbol} />
@@ -1702,10 +1626,118 @@ export function Derivatives() {
         </Collapsible>
         )}
         </>)}
+
+        {/* Storico operazioni: strategie con opzioni scadute / assegnate / chiuse / rollate */}
+        <StrategyHistorySection
+          portfolioIds={historyPortfolioIds}
+          asOfDate={historicalViewDate}
+          dynamicAliases={dynamicAliases}
+          getPremiumByTickerAndSymbol={getPremiumByTickerAndSymbol}
+        />
         </>)}
       </main>
     </div>
   );
+}
+
+
+/** Intestazioni colonne delle sezioni strategie (condivise con lo Storico operazioni). */
+type StrategyColumnVariant = 'cc' | 'ic' | 'dd' | 'np' | 'grouped' | 'lc' | 'lp';
+
+function StrategyColumnHeader({ variant }: { variant: StrategyColumnVariant }) {
+  switch (variant) {
+    case 'cc':
+      return (
+      <div className="grid grid-cols-[1.25rem_2rem_minmax(12rem,1fr)_2rem_3rem_3rem_5rem_2rem_8rem_4.5rem_5rem_8rem] gap-2 items-center px-3 pb-1 border border-transparent min-w-[980px] text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
+        <span className="col-span-3 text-left">Sottostante / Strategia</span>
+        <span /><span />
+        <span className="text-center">Stato</span>
+        <span className="text-right">Target</span>
+        <span />
+        <span className="text-right">Netto unit.</span>
+        <span className="text-right">Contratti</span>
+        <span className="text-right">PMC</span>
+        <span className="text-right">Prezzo</span>
+      </div>
+      );
+    case 'ic':
+      return (
+      <div className="grid grid-cols-[1.25rem_minmax(6rem,1fr)_4rem_3rem_3rem_5rem_6rem_4.5rem] gap-2 items-center px-3 pb-1 border border-transparent min-w-[880px] text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
+        <span className="col-span-2 text-left">Sottostante / Strategia</span>
+        <span />
+        <span className="text-center">Stato</span>
+        <span className="text-center">Scadenza</span>
+        <span className="text-center">PUT spread</span>
+        <span className="text-center">CALL spread</span>
+        <span className="text-right">Contratti</span>
+      </div>
+      );
+    case 'dd':
+      return (
+      <div className="grid grid-cols-[1.25rem_minmax(6rem,1fr)_4rem_4rem_3rem_auto_6rem_6rem] gap-2 items-center px-3 pb-1 border border-transparent min-w-[880px] text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
+        <span className="col-span-2 text-left">Sottostante / Strategia</span>
+        <span />
+        <span className="text-center">Stato</span>
+        <span className="text-center">Scadenze</span>
+        <span className="text-center">PUT spread</span>
+        <span className="text-center">CALL spread</span>
+        <span className="text-right">Contratti</span>
+      </div>
+      );
+    case 'np':
+      return (
+      <div className="grid grid-cols-[1.25rem_2rem_minmax(14rem,1fr)_2rem_3rem_2.5rem_5rem_2rem_8rem_4.5rem_5rem_8rem] gap-2 items-center px-3 pb-1 border border-transparent min-w-[1000px] text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
+        <span className="col-span-3 text-left">Sottostante / Strategia</span>
+        <span />
+        <span className="text-center">Stato</span>
+        <span className="text-center whitespace-nowrap flex items-center justify-center gap-0.5">
+          ROLL <ArrowUp className="w-3 h-3" />
+        </span>
+        <span className="text-right">Target</span>
+        <span />
+        <span className="text-right">Netto unit.</span>
+        <span className="text-right">Contratti</span>
+        <span className="text-right">PMC</span>
+        <span className="text-right">Prezzo</span>
+      </div>
+      );
+    case 'grouped':
+      return (
+      <div className="grid grid-cols-[1.25rem_minmax(10rem,1fr)_4rem_12rem_3.5rem_9rem_4rem_4.5rem_8rem] gap-3 items-center px-3 pb-1 border border-transparent min-w-[850px] text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
+        <span />
+        <span>Sottostante</span>
+        <span />
+        <span>Strategia</span>
+        <span className="text-center">Stato</span>
+        <span className="text-center">Break-even</span>
+        <span className="text-center">Gambe</span>
+        <span className="text-center">Call/Put</span>
+        <span className="text-right">P/L</span>
+      </div>
+      );
+    case 'lc':
+      return (
+      <div className="grid grid-cols-[1.25rem_2rem_minmax(12rem,1fr)_2rem_3rem_4.5rem_5rem_8rem] gap-2 items-center px-3 pb-1 border border-transparent min-w-[800px] text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
+        <span className="col-span-3 text-left">Sottostante / Strategia</span>
+        <span />
+        <span className="text-center">Stato</span>
+        <span className="text-right">Contratti</span>
+        <span className="text-right">PMC</span>
+        <span className="text-right">Prezzo</span>
+      </div>
+      );
+    case 'lp':
+      return (
+      <div className="grid grid-cols-[1.25rem_2rem_minmax(12rem,1fr)_2rem_3rem_3rem_4.5rem_5rem_8rem] gap-2 items-center px-3 pb-1 border border-transparent min-w-[800px] text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">
+        <span className="col-span-3 text-left">Sottostante / Strategia</span>
+        <span /><span />
+        <span className="text-center">Stato</span>
+        <span className="text-right">Contratti</span>
+        <span className="text-right">PMC</span>
+        <span className="text-right">Prezzo</span>
+      </div>
+      );
+  }
 }
 
 interface RowProps {
@@ -3450,6 +3482,252 @@ function LeapCallRow({ leapCall, stockPositions, getOverrideForPosition, underly
         </div>
       </CollapsibleContent>
     </Collapsible>
+  );
+}
+
+
+/* ===================== Storico operazioni Strategie Derivati ===================== */
+
+const HISTORY_TYPE_ORDER = [
+  'covered_call', 'derisking_covered_call', 'iron_condor', 'double_diagonal', 'naked_put',
+  'put_spread', 'diagonal_put_spread', 'leap_call', 'protection', 'other',
+];
+
+const HISTORY_TYPE_VARIANT: Record<string, StrategyColumnVariant> = {
+  covered_call: 'cc', derisking_covered_call: 'cc', iron_condor: 'ic', double_diagonal: 'dd',
+  naked_put: 'np', put_spread: 'grouped', diagonal_put_spread: 'grouped', leap_call: 'lc',
+  protection: 'lp', other: 'grouped',
+};
+
+const HISTORY_KIND_FILTERS: { id: 'all' | LegCloseReason; label: string }[] = [
+  { id: 'all', label: 'Tutte' },
+  { id: 'scaduta', label: 'Scadute' },
+  { id: 'assegnata', label: 'Assegnate' },
+  { id: 'esercitata', label: 'Esercitate' },
+  { id: 'chiusa', label: 'Chiuse' },
+  { id: 'rollata', label: 'Rollate' },
+];
+
+const CLOSE_REASON_CLASS: Record<LegCloseReason, string> = {
+  scaduta: 'border-emerald-500/40 text-emerald-400',
+  assegnata: 'border-amber-500/40 text-amber-400',
+  esercitata: 'border-amber-500/40 text-amber-400',
+  chiusa: 'border-sky-500/40 text-sky-400',
+  rollata: 'border-violet-500/40 text-violet-400',
+};
+
+function formatIsoDateIt(d: string): string {
+  const [y, m, day] = (d || '').slice(0, 10).split('-');
+  return y && m && day ? `${day}/${m}/${y}` : d;
+}
+
+function StrategyHistorySection({ portfolioIds, asOfDate, dynamicAliases, getPremiumByTickerAndSymbol }: {
+  portfolioIds: string[];
+  asOfDate: string | null;
+  dynamicAliases: Map<string, string>;
+  getPremiumByTickerAndSymbol: (ticker: string, optionSymbol: string) => CoveredCallPremium | undefined;
+}) {
+  const [open, setOpen] = useState(false);
+  const [kind, setKind] = useState<'all' | LegCloseReason>('all');
+  const [openTypes, setOpenTypes] = useState<Record<string, boolean>>({});
+  const { data: events = [], isLoading, isFetching } = useStrategyHistory(portfolioIds, asOfDate);
+
+  const filtered = useMemo(
+    () => kind === 'all' ? events : events.filter(e => e.closed_legs.some(l => l.reason === kind)),
+    [events, kind],
+  );
+  const groups = useMemo(() => {
+    const m = new Map<string, StrategyHistoryRow[]>();
+    for (const e of filtered) {
+      const t = HISTORY_TYPE_VARIANT[e.strategy_type] ? e.strategy_type : 'other';
+      if (!m.has(t)) m.set(t, []);
+      m.get(t)!.push(e);
+    }
+    return HISTORY_TYPE_ORDER.filter(t => m.has(t)).map(t => ({ type: t, items: m.get(t)! }));
+  }, [filtered]);
+  const kindCounts = useMemo(() => {
+    const c: Record<string, number> = { all: events.length };
+    for (const e of events) for (const r of new Set(e.closed_legs.map(l => l.reason))) c[r] = (c[r] || 0) + 1;
+    return c;
+  }, [events]);
+
+  if (portfolioIds.length === 0) return null;
+  if (!isLoading && events.length === 0) return null;
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <Card className="border-border bg-card">
+        <CollapsibleTrigger asChild>
+          <CardHeader className="pb-3 cursor-pointer hover:bg-muted/50 transition-colors">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <HistoryIcon className="w-5 h-5 text-primary" />
+                <CardTitle className="text-xl">Storico operazioni</CardTitle>
+                <Badge variant="secondary" className="text-xs">
+                  {kind === 'all' ? events.length : `${filtered.length}/${events.length}`}
+                </Badge>
+                {isFetching && <span className="text-[10px] text-muted-foreground">aggiornamento…</span>}
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Info className="w-4 h-4 text-muted-foreground" onClick={e => e.stopPropagation()} />
+                    </TooltipTrigger>
+                    <TooltipContent side="right" className="max-w-sm text-xs leading-relaxed">
+                      <p>Strategie con opzioni <strong>scadute</strong>, <strong>assegnate/esercitate</strong>, <strong>chiuse</strong> o <strong>rollate</strong>, ricavate confrontando gli snapshot caricati.</p>
+                      <p className="mt-1">Ogni strategia è mostrata com'era all'<strong>ultimo snapshot prima della chiusura</strong>: posizioni, prezzi opzioni e prezzi sottostanti di quella data.</p>
+                      <p className="mt-1">Assegnata/esercitata: opzione scaduta con variazione del titolo nel verso dell'esercizio. Rollata: sostituita da una nuova opzione dello stesso tipo e verso sullo stesso sottostante.</p>
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              </div>
+              {open ? <ChevronDown className="w-5 h-5 text-muted-foreground" /> : <ChevronRight className="w-5 h-5 text-muted-foreground" />}
+            </div>
+            {open && (
+              <div className="flex flex-wrap gap-1.5 pt-3 cursor-default" onClick={e => e.stopPropagation()}>
+                {HISTORY_KIND_FILTERS.filter(f => f.id === 'all' || kindCounts[f.id]).map(f => (
+                  <Button
+                    key={f.id}
+                    size="sm"
+                    variant={kind === f.id ? 'default' : 'outline'}
+                    className="h-7 px-2.5 text-xs"
+                    onClick={() => setKind(f.id)}
+                  >
+                    {f.label} <span className="ml-1 opacity-70">{kindCounts[f.id] || 0}</span>
+                  </Button>
+                ))}
+              </div>
+            )}
+          </CardHeader>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <CardContent className="pt-0 space-y-3">
+            {isLoading && <Skeleton className="h-16 w-full" />}
+            {!isLoading && groups.length === 0 && (
+              <div className="px-3 py-4 text-xs text-muted-foreground">Nessuna operazione per il filtro selezionato.</div>
+            )}
+            {groups.map(({ type, items }) => {
+              const typeOpen = !!openTypes[type];
+              return (
+                <Collapsible key={type} open={typeOpen} onOpenChange={v => setOpenTypes(prev => ({ ...prev, [type]: v }))}>
+                  <CollapsibleTrigger asChild>
+                    <div className="flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer hover:bg-muted/50">
+                      {typeOpen ? <ChevronDown className="w-4 h-4 text-muted-foreground" /> : <ChevronRight className="w-4 h-4 text-muted-foreground" />}
+                      <span className="text-sm font-semibold">{STRATEGY_TYPE_LABELS[type] ?? type}</span>
+                      <Badge variant="secondary" className="text-xs">{items.length}</Badge>
+                    </div>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <div className="space-y-2 overflow-x-auto pt-1">
+                      <StrategyColumnHeader variant={HISTORY_TYPE_VARIANT[type] ?? 'grouped'} />
+                      {items.map(ev => (
+                        <StrategyHistoryEntry
+                          key={ev.id}
+                          ev={ev}
+                          dynamicAliases={dynamicAliases}
+                          getPremiumByTickerAndSymbol={getPremiumByTickerAndSymbol}
+                        />
+                      ))}
+                    </div>
+                  </CollapsibleContent>
+                </Collapsible>
+              );
+            })}
+          </CardContent>
+        </CollapsibleContent>
+      </Card>
+    </Collapsible>
+  );
+}
+
+function StrategyHistoryEntry({ ev, dynamicAliases, getPremiumByTickerAndSymbol }: {
+  ev: StrategyHistoryRow;
+  dynamicAliases: Map<string, string>;
+  getPremiumByTickerAndSymbol: (ticker: string, optionSymbol: string) => CoveredCallPremium | undefined;
+}) {
+  // Stessa risoluzione delle strategie attive, sulla config e sulle posizioni congelate
+  // all'ultimo snapshot prima della chiusura.
+  const { cats, stocks, prices } = useMemo(() => {
+    const positions = ev.positions || [];
+    const derivs = positions.filter(p => p.asset_type === 'derivative');
+    const stocks = positions.filter(p => p.asset_type === 'stock' || p.asset_type === 'etf');
+    const cats = quietly(() => categorizeDerivatives(derivs, positions, ev.overrides || [], [ev.config], { configOnly: true, dynamicAliases }));
+    const prices: Record<string, UnderlyingPrice> = {};
+    for (const [k, px] of Object.entries(ev.underlying_prices || {})) {
+      const n = Number(px);
+      if (!(n > 0)) continue;
+      const pos = positions.find(p => (p.underlying || p.description) === k);
+      const key = pos ? canonicalKeyForPosition(pos, dynamicAliases) : canonicalKeyForText(k, dynamicAliases);
+      prices[k] = { price: n, currency: pos?.currency || 'USD', ticker: getDisplayTickerForKey(key) ?? undefined };
+    }
+    return { cats, stocks, prices };
+  }, [ev, dynamicAliases]);
+
+  const getOverride = useCallback(
+    (id: string) => (ev.overrides || []).find(o => o.position_id === id),
+    [ev.overrides],
+  );
+
+  const rows: JSX.Element[] = [];
+  cats.coveredCalls.forEach((cc, i) => rows.push(
+    <CoveredCallRow key={`cc${i}`} coveredCall={cc} stockPositions={stocks} getOverrideForPosition={getOverride}
+      underlyingPrices={prices} totalContractsForUnderlying={cc.contractsCovered} getPremiumByTickerAndSymbol={getPremiumByTickerAndSymbol} />,
+  ));
+  cats.deRiskingCoveredCalls.filter(d => !d.incomplete).forEach((dr, i) => rows.push(
+    <DeRiskingCoveredCallRow key={`dr${i}`} deRiskingCC={dr} stockPositions={stocks} getOverrideForPosition={getOverride}
+      underlyingPrices={prices} getPremiumByTickerAndSymbol={getPremiumByTickerAndSymbol} />,
+  ));
+  cats.ironCondors.forEach((ic, i) => rows.push(
+    <IronCondorRow key={`ic${i}`} ironCondor={ic} underlyingPrices={prices} getPremiumByTickerAndSymbol={getPremiumByTickerAndSymbol} />,
+  ));
+  cats.doubleDiagonals.forEach((dd, i) => rows.push(
+    <DoubleDiagonalRow key={`dd${i}`} doubleDiagonal={dd} underlyingPrices={prices} getPremiumByTickerAndSymbol={getPremiumByTickerAndSymbol} />,
+  ));
+  cats.nakedPuts.forEach((np, i) => rows.push(
+    <NakedPutRow key={`np${i}`} nakedPut={np} stockPositions={stocks} getOverrideForPosition={getOverride}
+      underlyingPrices={prices} getPremiumByTickerAndSymbol={getPremiumByTickerAndSymbol} />,
+  ));
+  cats.groupedOtherStrategies.forEach((g, i) => rows.push(
+    <GroupedOtherStrategyRow key={`os${i}`} group={g} stockPositions={stocks} getOverrideForPosition={getOverride}
+      underlyingPrices={prices} getPremiumByTickerAndSymbol={getPremiumByTickerAndSymbol} />,
+  ));
+  cats.leapCalls.forEach((lc, i) => rows.push(
+    <LeapCallRow key={`lc${i}`} leapCall={lc} stockPositions={stocks} getOverrideForPosition={getOverride} underlyingPrices={prices} />,
+  ));
+  cats.longPuts.forEach((lp, i) => rows.push(
+    <LongPutRow key={`lp${i}`} longPut={lp} stockPositions={stocks} getOverrideForPosition={getOverride} underlyingPrices={prices} />,
+  ));
+  (cats.incompleteStrategies || []).forEach((inc, i) => rows.push(
+    <IncompleteStrategyRow key={`inc${i}`} inc={inc} underlyingPrices={prices} />,
+  ));
+
+  const optionLegs = (ev.positions || []).filter(p => p.asset_type === 'derivative');
+  return (
+    <div className="rounded-md border border-border/60 bg-muted/10">
+      <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 text-xs border-b border-border/40">
+        <span className="font-semibold">{formatIsoDateIt(ev.close_date)}</span>
+        <span className="text-muted-foreground">· stato al {formatIsoDateIt(ev.last_seen_date)}</span>
+        {ev.closed_legs.map((l, i) => (
+          <Badge key={i} variant="outline" className={`text-[10px] font-mono ${CLOSE_REASON_CLASS[l.reason] ?? ''}`}>
+            {closedLegLabel(l)} · {CLOSE_REASON_LABELS[l.reason] ?? l.reason}
+          </Badge>
+        ))}
+        <Badge variant="secondary" className="text-[10px]">
+          {ev.fully_closed ? 'Strategia chiusa' : 'Strategia prosegue'}
+        </Badge>
+        {!ev.config_id && (
+          <Badge variant="outline" className="text-[10px] text-muted-foreground" title="Le configurazioni dello snapshot non coprivano queste gambe: strategia classificata automaticamente">
+            classificata automaticamente
+          </Badge>
+        )}
+      </div>
+      <StrategyHistoryRowContext.Provider value={true}>
+        {rows.length > 0 ? (
+          <div className="space-y-1 py-1">{rows}</div>
+        ) : (
+          <LegsDetailList legs={optionLegs} underlyingPrices={prices} stock={stocks[0] ?? null} />
+        )}
+      </StrategyHistoryRowContext.Provider>
+    </div>
   );
 }
 

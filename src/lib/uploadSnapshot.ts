@@ -252,6 +252,13 @@ export async function upsertUploadSnapshot({ portfolioId, snapshotDate, cashValu
     // per la Visualizzazione Storica. Non blocca il flusso in caso di errore.
     await saveFullSnapshot(portfolioId, snapshotDate, cashValue);
 
+    // Storico operazioni Strategie Derivati: ricostruito dagli snapshot completi appena
+    // aggiornati (opzioni scadute/chiuse/rollate). Import dinamico: evita il ciclo con il
+    // wizard strategie; non blocca il flusso snapshot.
+    void import('@/lib/strategyHistorySync')
+      .then(m => m.syncStrategyHistory(portfolioId))
+      .catch(err => console.error('[UploadSnapshot] Sync storico strategie fallita:', err));
+
     if (error) {
       console.error('[UploadSnapshot] Upsert failed:', error.message);
     } else {
